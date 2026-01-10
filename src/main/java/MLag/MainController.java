@@ -1,6 +1,7 @@
 package MLag;
 
 import MLag.Ollama.OllamaImage;
+import javafx.application.Platform;
 import javafx.embed.swing.SwingFXUtils;
 import javafx.fxml.FXML;
 import javafx.scene.control.*;  // ← ЭТО ВАЖНО! Это javafx.scene.control.*
@@ -23,7 +24,6 @@ import java.util.Map;
 
 
 public class MainController {
-
     private FilesLogic filesLogic;
     private OllamaImage ollamaImage;
     private List<File> documentArray = new ArrayList<>();
@@ -112,6 +112,7 @@ public class MainController {
 
     @FXML
     private void initialize() {
+        MessageBus.addListeners(this::addMessage);
         filesLogic = new FilesLogic();
         ollamaImage = new OllamaImage();
         setupStartVariables();
@@ -238,7 +239,10 @@ public class MainController {
                 addMessage(result);
 
             } catch (IOException e) {
-                throw new RuntimeException(e);
+                MessageBus.sendMessageAsync(e.getMessage());
+            } catch (IndexOutOfBoundsException e) {
+                MessageBus.sendMessageAsync(e.getMessage());
+
             }
 
         });
@@ -280,10 +284,34 @@ public class MainController {
         return imageView;
     }
 
-    private void addMessage(String message) {
-        chatArea.appendText(message + "\n");
-        chatArea.positionCaret(0); // Устанавливаем курсор в начало
-        chatArea.setScrollTop(0);  // Прокручиваем к верху
+    public MainController getMainController() {
+        return this;
+    }
+
+    public void addMessage(String message) {
+        // Platform.runLater уже в MessageBus, но можно и тут для надежности
+        if (Platform.isFxApplicationThread()) {
+            // Мы в UI потоке
+            addMessageToUI(message);
+        } else {
+            // Мы не в UI потоке
+            Platform.runLater(() -> addMessageToUI(message));
+        }
+    }
+
+    private void addMessageToUI(String message) {
+        try {
+            // Проверяем что chatArea инициализирован
+            if (chatArea != null) {
+                chatArea.appendText(message + "\n");
+                chatArea.positionCaret(0);
+                chatArea.setScrollTop(0);
+            } else {
+                System.err.println("chatArea is null!");
+            }
+        } catch (Exception e) {
+            System.err.println("Ошибка добавления сообщения: " + e.getMessage());
+        }
     }
 
 }

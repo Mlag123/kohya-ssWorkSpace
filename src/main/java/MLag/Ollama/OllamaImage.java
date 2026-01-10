@@ -62,7 +62,8 @@ public class OllamaImage {
             return result.getResponse();
 
         } catch (OllamaException e) {
-            throw new RuntimeException(e);
+            return e.toString();
+            //throw new RuntimeException(e);
         }
 
 

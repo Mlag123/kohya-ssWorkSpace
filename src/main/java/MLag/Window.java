@@ -22,7 +22,7 @@ public class Window extends Application {
         stage.setScene(scene);
 /*        stage.setMinHeight(580);
         stage.setMaxHeight(580);*/
-        stage.setResizable(false);
+        stage.setResizable(true);
         stage.show();
     }
 

@@ -12,9 +12,12 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 public class FilesLogic {
 
+
+    MainController mainController = new MainController();
 
     private static final String INPUT_PATH = "./input";
     private static final String OUTPUT_PATH = "./output";
@@ -44,8 +47,92 @@ public class FilesLogic {
         //cropImageSet(imageSetFromInput);
     }
 
-    /// подготавливает файлы для просмотра в ГУИ.
+
     public void resizedCroppedImage(String firstPromt) {
+        int cpus = Runtime.getRuntime().availableProcessors();
+        ExecutorService executorService = Executors.newFixedThreadPool(cpus);
+
+        try {
+            // Создаем копию списка для потокобезопасности
+            List<File> filesToProcess = new ArrayList<>(imageSetFromInput);
+
+            // Создаем список промтов заранее
+            List<ImageDocumentPromt> resultPromts = Collections.synchronizedList(new ArrayList<>());
+
+            // Создаем задачи для каждого файла
+            List<Future<?>> futures = new ArrayList<>();
+
+            for (int i = 0; i < filesToProcess.size(); i++) {
+                final int index = i;
+                File file = filesToProcess.get(i);
+                String fileName = file.getName().toLowerCase();
+
+                // Пропускаем неподдерживаемые форматы
+                if (!fileName.endsWith(".jpg") &&
+                        !fileName.endsWith(".jpeg") &&
+                        !fileName.endsWith(".png")) {
+                    MessageBus.sendMessage(fileName);
+                    System.out.println("File skipped: " + fileName);
+                    continue;
+                }
+
+                // Создаем задачу для каждого файла
+                Future<?> taskFuture = executorService.submit(() -> {
+                    try {
+                        // Создаем ImageDocumentPromt
+                        ImageDocumentPromt promt = new ImageDocumentPromt();
+                        promt.setFileName(file.getName()); // Сохраняем оригинальное имя
+                        promt.setPromt(firstPromt);
+
+                        // Ресайзим изображение
+                        BufferedImage croppedImage = resizeImage(file, this.targetSize);
+                        if (croppedImage != null) {
+                            promt.setCroppedImage(croppedImage);
+
+                            // Добавляем в синхронизированный список
+                            resultPromts.add(promt);
+                            System.out.println("Обработан: " + file.getName() + " в потоке: " +
+                                    Thread.currentThread().getName());
+                        }
+
+                    } catch (IOException e) {
+                        System.err.println("Ошибка обработки файла " + file.getName() + ": " + e.getMessage());
+                    }
+                });
+
+                futures.add(taskFuture);
+            }
+
+            // Ждем завершения всех задач
+            for (Future<?> taskFuture : futures) {
+                try {
+                    taskFuture.get(); // Ждем завершения
+                } catch (Exception e) {
+                    System.err.println("Ошибка в потоке: " + e.getMessage());
+                }
+            }
+
+            // Обновляем основной список
+            this.imageDocumentPromts.clear();
+            this.imageDocumentPromts.addAll(resultPromts);
+
+            System.out.println("Обработано изображений: " + imageDocumentPromts.size());
+
+        } finally {
+            // ВСЕГДА закрываем ExecutorService
+            executorService.shutdown();
+            try {
+                if (!executorService.awaitTermination(60, TimeUnit.SECONDS)) {
+                    executorService.shutdownNow();
+                }
+            } catch (InterruptedException e) {
+                executorService.shutdownNow();
+            }
+        }
+    }
+
+    /// подготавливает файлы для просмотра в ГУИ.
+/*    public void resizedCroppedImage(String firstPromt) {
         try {
 
 
@@ -71,7 +158,7 @@ public class FilesLogic {
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
-    }
+    }*/
 
     public List<ImageDocumentPromt> getImageDocumentPromts() {
         return this.imageDocumentPromts;
@@ -161,6 +248,8 @@ public class FilesLogic {
 
     private BufferedImage resizeImage(File file, int targetSize) throws IOException {
         BufferedImage original = ImageIO.read(file);
+
+
 
         if (original != null) {
             double scale = Math.min((double) targetSize / original.getWidth(), (double) targetSize / original.getHeight());
